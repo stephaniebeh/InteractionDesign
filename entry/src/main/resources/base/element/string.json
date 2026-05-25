@@ -1,0 +1,28 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "Social context agent prototype for interpreting real-world interactions"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "Social Context Agent"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "Context Agent"
+    },
+    {
+      "name": "tab_home",
+      "value": "Home"
+    },
+    {
+      "name": "tab_history",
+      "value": "History"
+    },
+    {
+      "name": "tab_settings",
+      "value": "Settings"
+    }
+  ]
+}
