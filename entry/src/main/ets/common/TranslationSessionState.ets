@@ -1,8 +1,8 @@
-import { MockData, ResponseVariant } from '../common/MockData';
+import { ResponseVariant } from '../common/MockData';
+import { TranslationScenario, TranslationScenarios } from '../common/TranslationScenarios';
 
 /**
- * Live translation session phases:
- * listening → transcript (speaker only) → generating (response) → ready
+ * listening → transcript (speaker text) → generating (response loading) → ready
  */
 export type TranslationPhase = 'listening' | 'transcript' | 'generating' | 'ready';
 
@@ -11,47 +11,62 @@ export class TranslationSessionState {
     return phase === 'listening' ? 'listening...' : '';
   }
 
-  static speakerChinese(phase: TranslationPhase): string {
-    return phase === 'listening' ? '' : MockData.SPEAKER_CHINESE;
-  }
-
-  static speakerEnglish(phase: TranslationPhase): string {
+  static speakerChinese(phase: TranslationPhase, scenario: TranslationScenario): string {
     if (phase === 'transcript' || phase === 'generating' || phase === 'ready') {
-      return MockData.SPEAKER_ENGLISH;
+      return scenario.speakerChinese;
     }
     return '';
   }
 
-  static speakerToneTag(phase: TranslationPhase): string {
+  static speakerEnglish(
+    phase: TranslationPhase,
+    scenarioIndex: number,
+    contextIndex: number
+  ): string {
     if (phase === 'transcript' || phase === 'generating' || phase === 'ready') {
-      return MockData.SPEAKER_TONE;
+      if (TranslationSessionState.showContextSwiper(phase)) {
+        return TranslationScenarios.getContextVariant(scenarioIndex, contextIndex).contextualEnglish;
+      }
+      return TranslationScenarios.getScenario(scenarioIndex).speakerEnglish;
     }
     return '';
   }
 
-  static speakerGenerating(phase: TranslationPhase): boolean {
-    return false;
+  static speakerNote(phase: TranslationPhase, scenario: TranslationScenario): string {
+    if (phase === 'transcript' || phase === 'generating' || phase === 'ready') {
+      return scenario.speakerNote;
+    }
+    return '';
   }
 
-  /** Response only shows activity after speaker transcription is done. */
   static responseStatus(phase: TranslationPhase): string {
-    return phase === 'listening' ? 'listening...' : '';
+    if (phase === 'generating') {
+      return 'loading...';
+    }
+    return '';
   }
 
-  static responseGenerating(phase: TranslationPhase): boolean {
-    return phase === 'generating';
+  static isMicActive(phase: TranslationPhase): boolean {
+    return phase === 'listening';
+  }
+
+  static contextStatus(_phase: TranslationPhase): string {
+    return '';
+  }
+
+  static showContextSwiper(phase: TranslationPhase): boolean {
+    return phase === 'transcript' || phase === 'generating' || phase === 'ready';
+  }
+
+  static isSessionSaveable(phase: TranslationPhase): boolean {
+    return phase === 'transcript' || phase === 'generating' || phase === 'ready';
   }
 }
 
-/** Speaker listens before transcription appears. */
 export const LISTENING_PHASE_MS: number = 5000;
-
-/** Pause after transcription before response generation starts. */
 export const TRANSCRIPT_WAIT_MS: number = 2000;
-
-/** Response generating indicator duration before full response. */
 export const GENERATING_PHASE_MS: number = 2500;
 
-export function getResponseVariants(): ResponseVariant[] {
-  return MockData.RESPONSE_VARIANTS;
+export function getResponseVariants(scenarioIndex: number, contextIndex: number): ResponseVariant[] {
+  return TranslationScenarios.getResponseVariants(scenarioIndex, contextIndex);
 }

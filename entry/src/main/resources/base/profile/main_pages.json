@@ -1,5 +1,6 @@
 {
   "src": [
+    "pages/ProfileSetupPage",
     "pages/HomePage",
     "pages/CountryOriginPage",
     "pages/DestinationPage",
@@ -7,6 +8,7 @@
     "pages/AssessmentPage",
     "pages/SummaryPage",
     "pages/TranslationReadyPage",
-    "pages/TranslationSessionPage"
+    "pages/TranslationSessionPage",
+    "pages/TripHistoryPage"
   ]
 }

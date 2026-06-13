@@ -9,7 +9,7 @@ import { ListOptionButton, WizardHeader } from '../components/FigmaLayout';
 @Entry
 @Component
 struct DestinationPage {
-  @StorageLink(TripStore.USER_NAME) userName: string = 'xxx';
+  @StorageLink(TripStore.USER_NAME) userName: string = 'Sam';
   @State selected: string = '';
 
   aboutToAppear(): void {

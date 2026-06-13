@@ -1,4 +1,5 @@
 /** Trip model and in-memory draft for the add-trip wizard. */
+import { SessionLogStore } from './SessionLogStore';
 export interface Trip {
   id: string;
   origin: string;
@@ -39,6 +40,9 @@ export class TripDraft {
 
 export class TripStore {
   static readonly USER_NAME: string = 'userName';
+  static readonly USER_LANGUAGE: string = 'userLanguage';
+  static readonly PROFILE_SETUP_DONE: string = 'profileSetupDone';
+  static readonly ACTIVE_TRIP_ID: string = 'activeTripId';
   static readonly TRIPS_KEY: string = 'savedTrips';
 
   private static initialized: boolean = false;
@@ -47,13 +51,39 @@ export class TripStore {
     if (TripStore.initialized) {
       return;
     }
-    PersistentStorage.persistProp(TripStore.USER_NAME, 'xxx');
+    PersistentStorage.persistProp(TripStore.USER_NAME, 'Sam');
+    PersistentStorage.persistProp(TripStore.USER_LANGUAGE, 'English');
+    PersistentStorage.persistProp(TripStore.PROFILE_SETUP_DONE, false);
+    PersistentStorage.persistProp(TripStore.ACTIVE_TRIP_ID, '');
     PersistentStorage.persistProp(TripStore.TRIPS_KEY, '[]');
     TripStore.initialized = true;
   }
 
   static getUserName(): string {
-    return AppStorage.get<string>(TripStore.USER_NAME) ?? 'xxx';
+    return AppStorage.get<string>(TripStore.USER_NAME) ?? 'Sam';
+  }
+
+  static getUserLanguage(): string {
+    return AppStorage.get<string>(TripStore.USER_LANGUAGE) ?? 'English';
+  }
+
+  static isProfileSetupComplete(): boolean {
+    return AppStorage.get<boolean>(TripStore.PROFILE_SETUP_DONE) ?? false;
+  }
+
+  static saveProfile(name: string, language: string): void {
+    const trimmedName = name.trim();
+    AppStorage.setOrCreate(TripStore.USER_NAME, trimmedName.length > 0 ? trimmedName : 'Sam');
+    AppStorage.setOrCreate(TripStore.USER_LANGUAGE, language);
+    AppStorage.setOrCreate(TripStore.PROFILE_SETUP_DONE, true);
+  }
+
+  static setActiveTripId(tripId: string): void {
+    AppStorage.setOrCreate(TripStore.ACTIVE_TRIP_ID, tripId);
+  }
+
+  static getActiveTripId(): string {
+    return AppStorage.get<string>(TripStore.ACTIVE_TRIP_ID) ?? '';
   }
 
   static getAll(): Trip[] {
@@ -91,6 +121,7 @@ export class TripStore {
   static deleteTrip(id: string): void {
     const trips = TripStore.getAll().filter((trip: Trip) => trip.id !== id);
     AppStorage.setOrCreate(TripStore.TRIPS_KEY, JSON.stringify(trips));
+    SessionLogStore.deleteForTrip(id);
   }
 }
 

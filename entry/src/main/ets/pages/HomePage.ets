@@ -8,7 +8,7 @@ import { AddTripCard, HomeTripTile } from '../components/FigmaLayout';
 @Entry
 @Component
 struct HomePage {
-  @StorageLink(TripStore.USER_NAME) userName: string = 'xxx';
+  @StorageLink(TripStore.USER_NAME) userName: string = 'Sam';
   @State trips: Trip[] = [];
 
   aboutToAppear(): void {
@@ -29,6 +29,7 @@ struct HomePage {
   }
 
   private openTrip(trip: Trip): void {
+    TripStore.setActiveTripId(trip.id);
     router.pushUrl({
       url: 'pages/TranslationReadyPage',
       params: { tripId: trip.id }

@@ -6,10 +6,18 @@ export interface ResponseVariant {
   toneLabel: string;
 }
 
+export interface ContextVariant {
+  label: string;
+  explanation: string;
+  contextualEnglish: string;
+  responses: ResponseVariant[];
+}
+
 export class MockData {
   static readonly ORIGIN_COUNTRIES: string[] = ['Singapore', 'Malaysia', 'Others'];
   static readonly DESTINATION_COUNTRIES: string[] = ['China', 'South Korea', 'Japan', 'Others'];
   static readonly TRIP_PURPOSES: string[] = ['Holiday', 'Family Visit', 'Study', 'Business', 'Others'];
+  static readonly APP_LANGUAGES: string[] = ['English', '中文', 'Bahasa Melayu', '日本語', '한국어', 'Others'];
 
   static readonly FAMILIARITY_LABELS: string[] = [
     'Not familiar',
@@ -25,25 +33,6 @@ export class MockData {
     'Neutral',
     'Fairly confident',
     'Very confident'
-  ];
-
-  static readonly SPEAKER_CHINESE: string = '请问 你是从哪个国家来的?';
-  static readonly SPEAKER_ENGLISH: string = 'May I ask which country you\'re from?';
-  static readonly SPEAKER_TONE: string = 'Polite Tone , Small Talk';
-
-  static readonly RESPONSE_VARIANTS: ResponseVariant[] = [
-    {
-      english: 'I am from Singapore',
-      chinese: '我是从新加坡来的',
-      phonetic: 'wo shi xin jia po lai de',
-      toneLabel: 'Polite and Casual Tone'
-    },
-    {
-      english: 'Singapore',
-      chinese: '新加坡',
-      phonetic: 'xin jia po lai',
-      toneLabel: 'Very Casual Tone'
-    }
   ];
 
   static formatPurposeLabel(purpose: string): string {
@@ -74,11 +63,5 @@ export class MockData {
       return 'High';
     }
     return 'Moderate';
-  }
-
-  static getResponseVariant(index: number): ResponseVariant {
-    const variants = MockData.RESPONSE_VARIANTS;
-    const safeIndex = Math.max(0, Math.min(index, variants.length - 1));
-    return variants[safeIndex];
   }
 }

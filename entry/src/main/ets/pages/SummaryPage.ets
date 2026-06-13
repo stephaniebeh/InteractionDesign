@@ -9,7 +9,7 @@ import { WizardHeader } from '../components/FigmaLayout';
 @Entry
 @Component
 struct SummaryPage {
-  @StorageLink(TripStore.USER_NAME) userName: string = 'xxx';
+  @StorageLink(TripStore.USER_NAME) userName: string = 'Sam';
 
   @Builder
   SummaryRow(label: string, value: string) {
@@ -51,7 +51,10 @@ struct SummaryPage {
           WizardHeader({ userName: this.userName })
         }
         .width('100%')
-        .padding({ top: Theme.SPACING_XL, left: Theme.SPACING_LG, right: Theme.SPACING_LG })
+        .padding({ top: Theme.SPACING_XL })
+
+        Blank()
+          .layoutWeight(1)
 
         Column({ space: Theme.SPACING_MD }) {
           this.SummaryRow('From', TripDraft.origin)
@@ -63,12 +66,12 @@ struct SummaryPage {
         }
         .width('100%')
         .padding(Theme.SPACING_LG)
-        .margin({ left: Theme.SPACING_LG, right: Theme.SPACING_LG, top: Theme.SPACING_LG })
         .backgroundColor(Theme.BG_CARD)
         .borderRadius(Theme.RADIUS_LG)
         .border({ width: Theme.BORDER_WIDTH, color: Theme.BORDER })
 
         Blank()
+          .layoutWeight(1)
 
         Column() {
           PrimaryButton({
@@ -79,10 +82,12 @@ struct SummaryPage {
           })
         }
         .width('100%')
-        .padding({ left: Theme.SPACING_LG, right: Theme.SPACING_LG, bottom: Theme.SPACING_XL })
+        .padding({ bottom: Theme.SPACING_XL })
       }
       .width('100%')
       .height('100%')
+      .padding({ left: Theme.SPACING_XL, right: Theme.SPACING_XL })
+      .alignItems(HorizontalAlign.Center)
     }
     .width('100%')
     .height('100%')

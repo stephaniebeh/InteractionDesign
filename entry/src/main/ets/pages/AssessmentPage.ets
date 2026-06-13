@@ -10,7 +10,7 @@ import { WizardHeader } from '../components/FigmaLayout';
 @Entry
 @Component
 struct AssessmentPage {
-  @StorageLink(TripStore.USER_NAME) userName: string = 'xxx';
+  @StorageLink(TripStore.USER_NAME) userName: string = 'Sam';
   @State languageFamiliarity: number = TripDraft.languageFamiliarity;
   @State customsFamiliarity: number = TripDraft.customsFamiliarity;
   @State travelConfidence: number = TripDraft.travelConfidence;

@@ -1,8 +1,11 @@
 import { router } from '@kit.ArkUI';
 import { Theme } from '../common/Theme';
 import { TripStore } from '../common/TripStore';
-import { MockData, ResponseVariant } from '../common/MockData';
+import { MockData, ResponseVariant, ContextVariant } from '../common/MockData';
+import { NavigationUtil } from '../common/NavigationUtil';
+import { TranslationScenarios } from '../common/TranslationScenarios';
 import { TranslationPhase, TranslationSessionState } from '../common/TranslationSessionState';
+import { TranslationLogEntry } from '../common/SessionLogStore';
 import { FrostedGlass } from './FrostedGlass';
 
 /** Shared top bar — centered title with white '<' back control when enabled. */
@@ -13,6 +16,7 @@ export struct ScreenHeaderBar {
   onBack: () => void = (): void => {
     router.back();
   };
+  onTitleTap: () => void = (): void => {};
 
   build() {
     Row() {
@@ -40,6 +44,9 @@ export struct ScreenHeaderBar {
         .textAlign(TextAlign.Center)
         .maxLines(2)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .onClick(() => {
+          this.onTitleTap();
+        })
 
       Blank()
         .width(44)
@@ -78,12 +85,25 @@ export struct TripSessionHeader {
   onBack: () => void = (): void => {
     router.back();
   };
+  onTitleTap: () => void = (): void => {};
+
+  private formatTitle(): string {
+    const place = this.destination.trim();
+    if (place.length === 0 || place === 'Trip') {
+      return `${this.userName}'s Trip`;
+    }
+    if (place.endsWith(' Trip')) {
+      return `${this.userName}'s ${place}`;
+    }
+    return `${this.userName}'s ${place} Trip`;
+  }
 
   build() {
     ScreenHeaderBar({
-      title: `${this.userName}'s ${this.destination} Trip`,
+      title: this.formatTitle(),
       showBack: this.showBack,
-      onBack: this.onBack
+      onBack: this.onBack,
+      onTitleTap: this.onTitleTap
     })
   }
 }
@@ -263,14 +283,59 @@ export interface ResponsePanelState {
   showGenerating: boolean;
 }
 
-/** Speaker card — Figma screens 8–12. */
+/** Camera-style blinking recording indicator. */
+@Component
+struct RecordingIndicatorDot {
+  @Prop dotSize: number = 10;
+  @State isBright: boolean = false;
+
+  aboutToAppear(): void {
+    this.isBright = true;
+  }
+
+  build() {
+    Stack() {
+      Circle({ width: this.dotSize + 8, height: this.dotSize + 8 })
+        .fill('rgba(239, 68, 68, 0.35)')
+        .scale({ x: this.isBright ? 1.2 : 0.85, y: this.isBright ? 1.2 : 0.85 })
+        .animation({ duration: 900, curve: Curve.EaseInOut, iterations: -1, playMode: PlayMode.Alternate })
+
+      Circle({ width: this.dotSize, height: this.dotSize })
+        .fill('#EF4444')
+        .opacity(this.isBright ? 1 : 0.35)
+        .animation({ duration: 900, curve: Curve.EaseInOut, iterations: -1, playMode: PlayMode.Alternate })
+    }
+    .width(this.dotSize + 8)
+    .height(this.dotSize + 8)
+  }
+}
+
+/** Pulsing status label for listening / loading states. */
+@Component
+struct ListeningStatusText {
+  label: string = 'listening...';
+  @State isBright: boolean = false;
+
+  aboutToAppear(): void {
+    this.isBright = true;
+  }
+
+  build() {
+    Text(this.label)
+      .fontSize(15)
+      .fontColor(Theme.ACCENT)
+      .width('100%')
+      .opacity(this.isBright ? 1 : 0.4)
+      .animation({ duration: 900, curve: Curve.EaseInOut, iterations: -1, playMode: PlayMode.Alternate })
+  }
+}
+
+/** Speaker card — driven by session phase. */
 @Component
 export struct SpeakerPanel {
-  statusText: string = 'listening...';
-  chinese: string = '';
-  english: string = '';
-  toneTag: string = '';
-  showGenerating: boolean = false;
+  @Prop phase: TranslationPhase = 'listening';
+  @Prop speakerChinese: string = '';
+  @Prop speakerEnglish: string = '';
 
   build() {
     Column({ space: Theme.SPACING_SM }) {
@@ -280,42 +345,29 @@ export struct SpeakerPanel {
         .fontColor(Theme.TEXT_MUTED)
         .width('100%')
 
-      if (this.statusText.length > 0 && this.chinese.length === 0 && this.english.length === 0 &&
-        !this.showGenerating) {
-        Text(this.statusText)
-          .fontSize(15)
-          .fontColor(Theme.ACCENT)
-          .width('100%')
+      if (TranslationSessionState.speakerStatus(this.phase).length > 0) {
+        Row({ space: Theme.SPACING_SM }) {
+          RecordingIndicatorDot({ dotSize: 10 })
+          ListeningStatusText({ label: TranslationSessionState.speakerStatus(this.phase) })
+        }
+        .width('100%')
+        .alignItems(VerticalAlign.Center)
       }
 
-      if (this.chinese.length > 0) {
-        Text(this.chinese)
+      if (this.speakerChinese.length > 0) {
+        Text(this.speakerChinese)
           .fontSize(17)
           .fontColor(Theme.TEXT_PRIMARY)
           .width('100%')
           .lineHeight(26)
       }
 
-      if (this.showGenerating && this.chinese.length > 0 && this.english.length === 0) {
-        Text('generating...')
-          .fontSize(13)
-          .fontColor(Theme.TEXT_MUTED)
-          .width('100%')
-      }
-
-      if (this.english.length > 0) {
-        Text(this.english)
+      if (this.speakerEnglish.length > 0) {
+        Text(this.speakerEnglish)
           .fontSize(15)
           .fontColor(Theme.TEXT_SECONDARY)
           .width('100%')
           .lineHeight(22)
-      }
-
-      if (this.toneTag.length > 0) {
-        Text(this.toneTag)
-          .fontSize(12)
-          .fontColor(Theme.ACCENT)
-          .width('100%')
       }
     }
     .width('100%')
@@ -328,15 +380,49 @@ export struct SpeakerPanel {
   }
 }
 
-/** Response card — Figma screens 8–12. */
+/** Choose context card — swipe between possible interpretations. */
+@Component
+export struct ConfirmContextPanel {
+  @Prop phase: TranslationPhase = 'listening';
+  @Prop label: string = '';
+
+  build() {
+    Column({ space: Theme.SPACING_SM }) {
+      Text('Choose Context')
+        .fontSize(14)
+        .fontWeight(FontWeight.Medium)
+        .fontColor(Theme.TEXT_MUTED)
+        .width('100%')
+
+      if (TranslationSessionState.contextStatus(this.phase).length > 0) {
+        ListeningStatusText({ label: TranslationSessionState.contextStatus(this.phase) })
+      } else if (this.label.length > 0) {
+        Text(this.label)
+          .fontSize(15)
+          .fontColor(Theme.TEXT_PRIMARY)
+          .width('100%')
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+      }
+    }
+    .width('100%')
+    .padding(Theme.SPACING_LG)
+    .backgroundColor(FrostedGlass.BACKGROUND)
+    .backdropBlur(FrostedGlass.BLUR_RADIUS)
+    .borderRadius(Theme.RADIUS_LG)
+    .border({ width: Theme.BORDER_WIDTH, color: Theme.BORDER })
+    .alignItems(HorizontalAlign.Start)
+  }
+}
+
+/** Response card — driven by session phase. */
 @Component
 export struct ResponsePanel {
-  statusText: string = 'listening...';
-  english: string = '';
-  chinese: string = '';
-  phonetic: string = '';
-  toneTag: string = '';
-  showGenerating: boolean = false;
+  @Prop phase: TranslationPhase = 'listening';
+  @Prop english: string = '';
+  @Prop chinese: string = '';
+  @Prop phonetic: string = '';
+  @Prop toneLabel: string = '';
 
   build() {
     Column({ space: Theme.SPACING_SM }) {
@@ -346,19 +432,8 @@ export struct ResponsePanel {
         .fontColor(Theme.TEXT_MUTED)
         .width('100%')
 
-      if (this.statusText.length > 0 && this.english.length === 0 && this.chinese.length === 0 &&
-        !this.showGenerating) {
-        Text(this.statusText)
-          .fontSize(15)
-          .fontColor(Theme.ACCENT)
-          .width('100%')
-      }
-
-      if (this.showGenerating && this.english.length === 0) {
-        Text('generating...')
-          .fontSize(13)
-          .fontColor(Theme.TEXT_MUTED)
-          .width('100%')
+      if (TranslationSessionState.responseStatus(this.phase).length > 0) {
+        ListeningStatusText({ label: TranslationSessionState.responseStatus(this.phase) })
       }
 
       if (this.english.length > 0) {
@@ -384,8 +459,8 @@ export struct ResponsePanel {
           .width('100%')
       }
 
-      if (this.toneTag.length > 0) {
-        Text(this.toneTag)
+      if (this.toneLabel.length > 0) {
+        Text(this.toneLabel)
           .fontSize(12)
           .fontColor(Theme.ACCENT)
           .width('100%')
@@ -425,18 +500,154 @@ export struct SetToneBar {
   }
 }
 
+/** Log entry card for trip session history. */
+@Component
+export struct SessionLogCard {
+  @Prop entry: TranslationLogEntry = {
+    id: '',
+    tripId: '',
+    timestamp: '',
+    speakerChinese: '',
+    speakerEnglish: '',
+    speakerTone: '',
+    contextLabel: '',
+    contextExplanation: '',
+    interactionSummary: '',
+    responseEnglish: '',
+    responseChinese: '',
+    responsePhonetic: '',
+    responseTone: ''
+  };
+
+  @Builder
+  LogSection(title: string, body: string, accent: boolean = false) {
+    Column({ space: Theme.SPACING_XS }) {
+      Text(title)
+        .fontSize(11)
+        .fontColor(accent ? Theme.ACCENT : Theme.TEXT_MUTED)
+        .fontWeight(FontWeight.Medium)
+        .width('100%')
+
+      Text(body)
+        .fontSize(14)
+        .fontColor(accent ? Theme.TEXT_PRIMARY : Theme.TEXT_SECONDARY)
+        .width('100%')
+        .lineHeight(22)
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
+  }
+
+  build() {
+    Column({ space: Theme.SPACING_MD }) {
+      Row() {
+        Text(this.entry.timestamp)
+          .fontSize(12)
+          .fontColor(Theme.TEXT_MUTED)
+          .layoutWeight(1)
+
+        Circle({ width: 8, height: 8 })
+          .fill(Theme.ACCENT)
+      }
+      .width('100%')
+
+      this.LogSection('Speaker said', `${this.entry.speakerChinese}\n${this.entry.speakerEnglish}\n${this.entry.speakerTone}`)
+
+      this.LogSection('Context chosen', `${this.entry.contextLabel}\n${this.entry.contextExplanation}`, true)
+
+      Column({ space: Theme.SPACING_XS }) {
+        Text('Interaction')
+          .fontSize(11)
+          .fontColor(Theme.ACCENT)
+          .fontWeight(FontWeight.Medium)
+          .width('100%')
+
+        Text(this.entry.interactionSummary)
+          .fontSize(14)
+          .fontColor(Theme.TEXT_PRIMARY)
+          .width('100%')
+          .lineHeight(22)
+      }
+      .width('100%')
+      .padding(Theme.SPACING_MD)
+      .backgroundColor(FrostedGlass.BACKGROUND_SELECTED)
+      .borderRadius(Theme.RADIUS_MD)
+      .alignItems(HorizontalAlign.Start)
+
+      this.LogSection(
+        'Your response',
+        `${this.entry.responseEnglish}\n${this.entry.responseChinese}\n${this.entry.responsePhonetic}\n${this.entry.responseTone}`,
+        true
+      )
+    }
+    .width('100%')
+    .padding(Theme.SPACING_LG)
+    .backgroundColor(FrostedGlass.BACKGROUND)
+    .backdropBlur(FrostedGlass.BLUR_RADIUS)
+    .borderRadius(Theme.RADIUS_LG)
+    .border({ width: Theme.BORDER_WIDTH, color: Theme.BORDER })
+    .alignItems(HorizontalAlign.Start)
+  }
+}
+
+/** Tappable bar linking to trip session history. */
+@Component
+export struct SessionHistoryBar {
+  tripId: string = '';
+  sessionCount: number = 0;
+
+  private openHistory(): void {
+    const resolvedTripId = this.tripId.length > 0 ? this.tripId : NavigationUtil.getTripId();
+    if (resolvedTripId.length > 0) {
+      NavigationUtil.goTripHistory(resolvedTripId);
+    }
+  }
+
+  build() {
+    Row() {
+      Column({ space: Theme.SPACING_XS }) {
+        Text('Session history')
+          .fontSize(15)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(Theme.TEXT_PRIMARY)
+
+        Text(this.sessionCount > 0 ?
+          `${this.sessionCount} saved translation${this.sessionCount === 1 ? '' : 's'}` :
+          'View past translations and explanations')
+          .fontSize(12)
+          .fontColor(Theme.TEXT_MUTED)
+      }
+      .alignItems(HorizontalAlign.Start)
+      .layoutWeight(1)
+
+      Text('›')
+        .fontSize(20)
+        .fontColor(Theme.TEXT_MUTED)
+    }
+    .width('100%')
+    .padding(Theme.SPACING_LG)
+    .backgroundColor(FrostedGlass.BACKGROUND)
+    .borderRadius(Theme.RADIUS_LG)
+    .border({ width: Theme.BORDER_WIDTH, color: Theme.BORDER })
+    .clip(true)
+    .onClick(() => {
+      this.openHistory();
+    })
+  }
+}
+
 /** Swipe hint footer from Figma. */
 @Component
 export struct GestureFooter {
   build() {
     Column({ space: Theme.SPACING_XS }) {
-      Text('swipe down to close translation')
+      Text('swipe down to return to trip')
         .fontSize(12)
         .fontColor(Theme.TEXT_MUTED)
         .width('100%')
         .textAlign(TextAlign.Center)
 
-      Text('swipe left or right on response for new tone')
+      Text('swipe left or right on context to change response')
         .fontSize(12)
         .fontColor(Theme.TEXT_MUTED)
         .width('100%')
@@ -452,13 +663,15 @@ export struct GestureFooter {
 export struct TranslationSessionShell {
   userName: string = TripStore.getUserName();
   @Prop destination: string = '';
+  @Prop scenarioIndex: number = 0;
   @Prop phase: TranslationPhase = 'listening';
   showBack: boolean = true;
   onBack: () => void = (): void => {
     router.back();
   };
+  onTitleTap: () => void = (): void => {};
   @Link carouselIndex: number;
-  onSwipeDown: () => void = () => {};
+  @Link contextIndex: number;
 
   build() {
     Column() {
@@ -466,36 +679,71 @@ export struct TranslationSessionShell {
         userName: this.userName,
         destination: this.destination,
         showBack: this.showBack,
-        onBack: this.onBack
+        onBack: this.onBack,
+        onTitleTap: (): void => {
+          this.onTitleTap();
+        }
       })
 
       SpeakerPanel({
-        statusText: TranslationSessionState.speakerStatus(this.phase),
-        chinese: TranslationSessionState.speakerChinese(this.phase),
-        english: TranslationSessionState.speakerEnglish(this.phase),
-        toneTag: TranslationSessionState.speakerToneTag(this.phase),
-        showGenerating: TranslationSessionState.speakerGenerating(this.phase)
+        phase: this.phase,
+        speakerChinese: TranslationSessionState.speakerChinese(
+          this.phase,
+          TranslationScenarios.getScenario(this.scenarioIndex)
+        ),
+        speakerEnglish: TranslationSessionState.speakerEnglish(
+          this.phase,
+          this.scenarioIndex,
+          this.contextIndex
+        )
       })
         .margin({ top: Theme.SPACING_MD })
+
+      if (TranslationSessionState.showContextSwiper(this.phase)) {
+        Swiper() {
+          ForEach(TranslationScenarios.getScenario(this.scenarioIndex).contexts, (variant: ContextVariant, index: number) => {
+            ConfirmContextPanel({
+              phase: this.phase,
+              label: variant.label
+            })
+          }, (_variant: ContextVariant, index: number) => `context_${this.scenarioIndex}_${index}`)
+        }
+        .width('100%')
+        .height(96)
+        .loop(false)
+        .indicator(true)
+        .index(this.contextIndex)
+        .duration(280)
+        .curve(Curve.EaseOut)
+        .margin({ top: Theme.SPACING_MD })
+        .onChange((index: number) => {
+          this.contextIndex = index;
+          this.carouselIndex = 0;
+        })
+      } else {
+        ConfirmContextPanel({ phase: this.phase })
+          .margin({ top: Theme.SPACING_MD })
+      }
 
       Blank()
         .layoutWeight(1)
 
       Column({ space: Theme.SPACING_MD }) {
-        SetToneBar()
-
         if (this.phase === 'ready') {
           Swiper() {
-            ForEach(MockData.RESPONSE_VARIANTS, (variant: ResponseVariant, index: number) => {
-              ResponsePanel({
-                statusText: '',
-                english: variant.english,
-                chinese: variant.chinese,
-                phonetic: variant.phonetic,
-                toneTag: variant.toneLabel,
-                showGenerating: false
-              })
-            }, (_variant: ResponseVariant, index: number) => `response_${index}`)
+            ForEach(
+              TranslationScenarios.getResponseVariants(this.scenarioIndex, this.contextIndex),
+              (variant: ResponseVariant, index: number) => {
+                ResponsePanel({
+                  phase: this.phase,
+                  english: variant.english,
+                  chinese: variant.chinese,
+                  phonetic: variant.phonetic,
+                  toneLabel: variant.toneLabel
+                })
+              },
+              (_variant: ResponseVariant, index: number) => `response_${this.scenarioIndex}_${this.contextIndex}_${index}`
+            )
           }
           .width('100%')
           .height(200)
@@ -508,14 +756,7 @@ export struct TranslationSessionShell {
             this.carouselIndex = index;
           })
         } else {
-          ResponsePanel({
-            statusText: TranslationSessionState.responseStatus(this.phase),
-            english: '',
-            chinese: '',
-            phonetic: '',
-            toneTag: '',
-            showGenerating: TranslationSessionState.responseGenerating(this.phase)
-          })
+          ResponsePanel({ phase: this.phase })
         }
 
         GestureFooter()
@@ -530,13 +771,5 @@ export struct TranslationSessionShell {
       right: Theme.SPACING_LG,
       bottom: Theme.SPACING_LG
     })
-    .gesture(
-      PanGesture({ direction: PanDirection.Vertical })
-        .onActionEnd((event: GestureEvent) => {
-          if (event.offsetY > 80) {
-            this.onSwipeDown();
-          }
-        })
-    )
   }
 }
