@@ -1,12 +1,25 @@
 import { Theme } from '../common/Theme';
+import { ProfileStore } from '../common/ProfileStore';
 
-@Entry
 @Component
 export struct Settings {
+  @StorageLink(ProfileStore.VISITING) visitingLocation: string = '';
+  @StorageLink(ProfileStore.ORIGIN) originCountry: string = '';
+  @StorageLink(ProfileStore.DURATION) visitDuration: string = '';
+  @StorageLink(ProfileStore.LOCAL_LANGUAGE) localLanguage: string = '';
+  @StorageLink(ProfileStore.FAMILIARITY) placeFamiliarity: number = 2;
+  @StorageLink(ProfileStore.LANGUAGE) languageFamiliarity: number = 2;
   @State memoryEnabled: boolean = true;
   @State hapticFeedback: boolean = true;
-  @State ambientListening: boolean = false;
-  @State selectedLanguage: string = 'English';
+  onRerunSetup: () => void = () => {};
+
+  private placeFamiliarityLabels: string[] = [
+    'Very unfamiliar', 'Somewhat unfamiliar', 'Neutral', 'Somewhat familiar', 'Very familiar'
+  ];
+
+  private languageProficiencyLabels: string[] = [
+    'Beginner', 'Below average', 'Conversational', 'Advanced', 'Fluent'
+  ];
 
   @Builder
   SettingsSection(title: string) {
@@ -20,66 +33,20 @@ export struct Settings {
   }
 
   @Builder
-  ToggleRow(label: string, description: string, isOn: boolean, onToggle: () => void) {
+  ProfileRow(label: string, value: string) {
     Row() {
-      Column({ space: Theme.SPACING_XS }) {
-        Text(label)
-          .fontSize(16)
-          .fontColor(Theme.TEXT_PRIMARY)
+      Text(label)
+        .fontSize(14)
+        .fontColor(Theme.TEXT_MUTED)
+        .layoutWeight(1)
 
-        Text(description)
-          .fontSize(12)
-          .fontColor(Theme.TEXT_MUTED)
-          .lineHeight(18)
-      }
-      .alignItems(HorizontalAlign.Start)
-      .layoutWeight(1)
-
-      Toggle({ type: ToggleType.Switch, isOn: isOn })
-        .selectedColor(Theme.ACCENT)
-        .switchPointColor(Theme.TEXT_PRIMARY)
-        .onChange(() => {
-          onToggle();
-        })
+      Text(value)
+        .fontSize(14)
+        .fontColor(Theme.ACCENT)
     }
     .width('100%')
     .padding(Theme.SPACING_LG)
     .backgroundColor(Theme.BG_CARD)
-  }
-
-  @Builder
-  LanguageRow() {
-    Row() {
-      Column({ space: Theme.SPACING_XS }) {
-        Text('Language preference')
-          .fontSize(16)
-          .fontColor(Theme.TEXT_PRIMARY)
-
-        Text('Agent explanations & UI language')
-          .fontSize(12)
-          .fontColor(Theme.TEXT_MUTED)
-      }
-      .alignItems(HorizontalAlign.Start)
-      .layoutWeight(1)
-
-      Row({ space: Theme.SPACING_SM }) {
-        Text(this.selectedLanguage)
-          .fontSize(14)
-          .fontColor(Theme.ACCENT)
-
-        Text('›')
-          .fontSize(18)
-          .fontColor(Theme.TEXT_MUTED)
-      }
-    }
-    .width('100%')
-    .padding(Theme.SPACING_LG)
-    .backgroundColor(Theme.BG_CARD)
-    .onClick(() => {
-      const languages = ['English', '中文', 'Bahasa Melayu', 'தமிழ்'];
-      const currentIndex = languages.indexOf(this.selectedLanguage);
-      this.selectedLanguage = languages[(currentIndex + 1) % languages.length];
-    })
   }
 
   build() {
@@ -90,7 +57,7 @@ export struct Settings {
           .fontWeight(FontWeight.Bold)
           .fontColor(Theme.TEXT_PRIMARY)
 
-        Text('Prototype preferences')
+        Text('Your profile & preferences')
           .fontSize(14)
           .fontColor(Theme.TEXT_SECONDARY)
       }
@@ -105,57 +72,70 @@ export struct Settings {
 
       Scroll() {
         Column() {
+          this.SettingsSection('YOUR PROFILE')
+
+          Column() {
+            this.ProfileRow('Visiting', this.visitingLocation || '—')
+            Divider().color(Theme.DIVIDER).strokeWidth(1)
+            this.ProfileRow('From', this.originCountry || '—')
+            Divider().color(Theme.DIVIDER).strokeWidth(1)
+            this.ProfileRow('Duration', this.visitDuration || '—')
+            Divider().color(Theme.DIVIDER).strokeWidth(1)
+            this.ProfileRow('Local language', this.localLanguage || '—')
+            Divider().color(Theme.DIVIDER).strokeWidth(1)
+            this.ProfileRow('Place familiarity', this.placeFamiliarityLabels[this.placeFamiliarity - 1])
+            Divider().color(Theme.DIVIDER).strokeWidth(1)
+            this.ProfileRow('Language proficiency', this.languageProficiencyLabels[this.languageFamiliarity - 1])
+          }
+          .borderRadius(Theme.RADIUS_LG)
+          .clip(true)
+          .margin({ left: Theme.SPACING_LG, right: Theme.SPACING_LG })
+
+          Button('Re-run setup')
+            .width('100%')
+            .height(44)
+            .margin({ left: Theme.SPACING_LG, right: Theme.SPACING_LG, top: Theme.SPACING_MD })
+            .fontColor(Theme.ACCENT)
+            .backgroundColor(Theme.BG_ELEVATED)
+            .borderRadius(Theme.RADIUS_MD)
+            .onClick(() => {
+              ProfileStore.resetSetup();
+              this.onRerunSetup();
+            })
+
           this.SettingsSection('AGENT')
 
-          Column() {
-            this.ToggleRow(
-              'Memory',
-              'Remember past interactions for context (prototype only)',
-              this.memoryEnabled,
-              () => { this.memoryEnabled = !this.memoryEnabled; }
-            )
+          Row() {
+            Column({ space: Theme.SPACING_XS }) {
+              Text('Memory')
+                .fontSize(16)
+                .fontColor(Theme.TEXT_PRIMARY)
 
-            Divider()
-              .color(Theme.DIVIDER)
-              .strokeWidth(1)
+              Text('Store confirmed interactions (prototype)')
+                .fontSize(12)
+                .fontColor(Theme.TEXT_MUTED)
+            }
+            .alignItems(HorizontalAlign.Start)
+            .layoutWeight(1)
 
-            this.ToggleRow(
-              'Ambient listening',
-              'Simulate passive context awareness',
-              this.ambientListening,
-              () => { this.ambientListening = !this.ambientListening; }
-            )
+            Toggle({ type: ToggleType.Switch, isOn: this.memoryEnabled })
+              .selectedColor(Theme.ACCENT)
+              .onChange(() => {
+                this.memoryEnabled = !this.memoryEnabled;
+              })
           }
-          .borderRadius(Theme.RADIUS_LG)
-          .clip(true)
+          .width('100%')
+          .padding(Theme.SPACING_LG)
           .margin({ left: Theme.SPACING_LG, right: Theme.SPACING_LG })
-
-          this.SettingsSection('EXPERIENCE')
-
-          Column() {
-            this.LanguageRow()
-
-            Divider()
-              .color(Theme.DIVIDER)
-              .strokeWidth(1)
-
-            this.ToggleRow(
-              'Haptic feedback',
-              'Vibrate on capture & interpretation events',
-              this.hapticFeedback,
-              () => { this.hapticFeedback = !this.hapticFeedback; }
-            )
-          }
+          .backgroundColor(Theme.BG_CARD)
           .borderRadius(Theme.RADIUS_LG)
-          .clip(true)
-          .margin({ left: Theme.SPACING_LG, right: Theme.SPACING_LG })
 
           Column({ space: Theme.SPACING_SM }) {
-            Text('Social Context Agent')
+            Text('Context Agent')
               .fontSize(13)
               .fontColor(Theme.TEXT_MUTED)
 
-            Text('UI/UX prototype · v0.1')
+            Text('UI/UX prototype · v0.2')
               .fontSize(12)
               .fontColor(Theme.TEXT_MUTED)
           }

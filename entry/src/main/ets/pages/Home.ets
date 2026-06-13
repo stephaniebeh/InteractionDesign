@@ -1,49 +1,83 @@
 import { Theme } from '../common/Theme';
 import { ReasoningCard } from '../components/ReasoningCard';
+import { ProfileStore } from '../common/ProfileStore';
+import { InteractionStore, SavedInteraction } from '../common/InteractionStore';
 
-type AgentState = 'idle' | 'listening' | 'reasoning' | 'result';
+type AgentState =
+  | 'idle'
+  | 'listening'
+  | 'interpreting'
+  | 'contexts'
+  | 'tools'
+  | 'actions'
+  | 'confirm'
+  | 'saved';
 
-interface InterpretationOption {
+interface ContextOption {
   id: string;
-  label: string;
-  summary: string;
-  confidence: string;
+  title: string;
+  description: string;
+  tools: string[];
+  actions: ActionOption[];
 }
 
-const STEP_DELAYS: number[] = [0, 800, 1600, 2400, 3200];
-const LISTENING_DURATION_MS: number = 600;
-const RESULT_DELAY_MS: number = 350;
+interface ActionOption {
+  id: string;
+  icon: string;
+  label: string;
+  detail: string;
+}
 
-@Entry
+const INTERPRET_DELAY_MS: number = 900;
+const STEP_TRANSITION_MS: number = 500;
+
 @Component
 export struct Home {
+  @StorageLink(ProfileStore.VISITING) visitingLocation: string = '';
+  @StorageLink(ProfileStore.ORIGIN) originCountry: string = '';
+  @StorageLink(ProfileStore.DURATION) visitDuration: string = '';
+  @StorageLink(ProfileStore.LOCAL_LANGUAGE) localLanguage: string = '';
   @State agentState: AgentState = 'idle';
-  @State currentStep: number = 0;
-  @State isReasoning: boolean = false;
-  @State selectedOption: number = -1;
-  @State showResultCard: boolean = false;
-  @State micPulse: boolean = false;
+  @State isHolding: boolean = false;
+  @State contextIndex: number = 0;
+  @State selectedActionIndex: number = -1;
+  @State editableResponse: string = '';
 
   private timerIds: number[] = [];
 
-  private interpretationOptions: InterpretationOption[] = [
+  private contextOptions: ContextOption[] = [
     {
-      id: 'opt_1',
-      label: 'Seat offer',
-      summary: 'He is offering you the empty seat — a friendly gesture common in crowded hawker centres.',
-      confidence: 'High · 87%'
+      id: 'ctx_1',
+      title: 'Seat offer',
+      description: 'Uncle is offering you the empty seat — a friendly hawker-centre gesture.',
+      tools: ['gesture_lexicon', 'hawker_customs_db', 'seating_norms_sg'],
+      actions: [
+        { id: 'a1', icon: '💬', label: 'Say thank you', detail: 'Say: "谢谢，可以吗？" and sit down' },
+        { id: 'a2', icon: '👋', label: 'Nod and sit', detail: 'Smile, nod once, and take the seat quietly' },
+        { id: 'a3', icon: '🙏', label: 'Decline politely', detail: 'Say: "不用了，谢谢" if you do not want the seat' }
+      ]
     },
     {
-      id: 'opt_2',
-      label: 'Seat warning',
-      summary: 'He may be warning you the seat is wet, broken, or reserved for someone else.',
-      confidence: 'Medium · 54%'
+      id: 'ctx_2',
+      title: 'Seat warning',
+      description: 'He may be warning the seat is wet, broken, or reserved for someone else.',
+      tools: ['risk_signals_db', 'local_warning_patterns'],
+      actions: [
+        { id: 'a4', icon: '👀', label: 'Check the seat', detail: 'Look for wet tissue, reserved item, or damage' },
+        { id: 'a5', icon: '💬', label: 'Ask to confirm', detail: 'Say: "这个位子有人吗？"' },
+        { id: 'a6', icon: '🚶', label: 'Find another seat', detail: 'Move on without sitting — safest default' }
+      ]
     },
     {
-      id: 'opt_3',
-      label: 'Queue question',
-      summary: 'He could be asking if you are saving the seat for someone in the queue.',
-      confidence: 'Low · 31%'
+      id: 'ctx_3',
+      title: 'Queue question',
+      description: 'He could be asking if you are saving the seat for someone in the queue.',
+      tools: ['queue_etiquette_sg', 'spoken_hokkien_phrases'],
+      actions: [
+        { id: 'a7', icon: '💬', label: 'Clarify intent', detail: 'Say: "我没有留位，你可以坐"' },
+        { id: 'a8', icon: '✋', label: 'Hold up one finger', detail: 'Signal "wait" if someone is fetching food' },
+        { id: 'a9', icon: '🔄', label: 'Offer to move', detail: 'Stand up and offer the seat if it was a misunderstanding' }
+      ]
     }
   ];
 
@@ -54,290 +88,391 @@ export struct Home {
     this.timerIds = [];
   }
 
-  private scheduleStep(step: number, delayMs: number): void {
-    const id = setTimeout(() => {
-      this.currentStep = step;
-      if (step === 5) {
-        this.isReasoning = false;
-      }
-    }, delayMs);
+  private schedule(fn: () => void, delayMs: number): void {
+    const id = setTimeout(fn, delayMs);
     this.timerIds.push(id);
-  }
-
-  private startReasoningPipeline(): void {
-    this.clearTimers();
-    this.agentState = 'listening';
-    this.isReasoning = false;
-    this.currentStep = 0;
-    this.selectedOption = -1;
-    this.showResultCard = false;
-    this.micPulse = true;
-
-    const listenId = setTimeout(() => {
-      this.agentState = 'reasoning';
-      this.isReasoning = true;
-      this.micPulse = false;
-
-      for (let i = 0; i < STEP_DELAYS.length; i++) {
-        this.scheduleStep(i + 1, STEP_DELAYS[i]);
-      }
-    }, LISTENING_DURATION_MS);
-    this.timerIds.push(listenId);
   }
 
   private resetAgent(): void {
     this.clearTimers();
     this.agentState = 'idle';
-    this.currentStep = 0;
-    this.isReasoning = false;
-    this.selectedOption = -1;
-    this.showResultCard = false;
-    this.micPulse = false;
+    this.isHolding = false;
+    this.contextIndex = 0;
+    this.selectedActionIndex = -1;
+    this.editableResponse = '';
   }
 
-  private handleOptionSelect(index: number): void {
-    if (this.selectedOption >= 0) {
+  private onHoldStart(): void {
+    if (this.agentState !== 'idle') {
       return;
     }
-    this.selectedOption = index;
+    this.isHolding = true;
+    this.agentState = 'listening';
+  }
 
-    const resultId = setTimeout(() => {
-      this.agentState = 'result';
-      this.showResultCard = true;
-      this.isReasoning = false;
-    }, RESULT_DELAY_MS);
-    this.timerIds.push(resultId);
+  private onHoldEnd(): void {
+    if (this.agentState !== 'listening' || !this.isHolding) {
+      return;
+    }
+    this.isHolding = false;
+    this.agentState = 'interpreting';
+
+    this.schedule(() => {
+      this.agentState = 'contexts';
+    }, INTERPRET_DELAY_MS);
+  }
+
+  private confirmContext(): void {
+    this.agentState = 'tools';
+    this.schedule(() => {
+      this.agentState = 'actions';
+    }, STEP_TRANSITION_MS);
+  }
+
+  private selectAction(index: number): void {
+    this.selectedActionIndex = index;
+    this.editableResponse = this.getCurrentContext().actions[index].detail;
+    this.schedule(() => {
+      this.agentState = 'confirm';
+    }, 300);
+  }
+
+  private saveInteraction(): void {
+    const context = this.getCurrentContext();
+    const action = context.actions[this.selectedActionIndex];
+    const record: SavedInteraction = {
+      id: `${Date.now()}`,
+      location: this.visitingLocation.length > 0 ? this.visitingLocation : 'Singapore',
+      context: 'Uncle pointed at empty seat, spoke quickly in Hokkien',
+      interpretation: context.description,
+      action: this.editableResponse.length > 0 ? this.editableResponse : action.detail,
+      timestamp: InteractionStore.formatTimestamp(),
+      accentColor: Theme.ACCENT
+    };
+    InteractionStore.save(record);
+    this.agentState = 'saved';
+  }
+
+  private getCurrentContext(): ContextOption {
+    return this.contextOptions[this.contextIndex];
   }
 
   private getStatusText(): string {
     switch (this.agentState) {
       case 'listening':
-        return 'Capturing ambient context…';
-      case 'reasoning':
-        return 'Agent reasoning in progress';
-      case 'result':
-        return 'Interpretation ready';
+        return 'Hold to capture — release when done';
+      case 'interpreting':
+        return 'Interpreting audio…';
+      case 'contexts':
+        return 'Swipe to find the right context';
+      case 'tools':
+        return 'Selecting tools for this context';
+      case 'actions':
+        return 'Choose an actionable response';
+      case 'confirm':
+        return 'Confirm or edit your response';
+      case 'saved':
+        return 'Interaction saved to memory';
       default:
-        return 'Listening system idle';
+        return 'Hold mic to speak';
     }
   }
 
   private isStatusActive(): boolean {
-    return this.agentState === 'listening' || this.agentState === 'reasoning';
+    return this.agentState !== 'idle' && this.agentState !== 'saved';
   }
 
   @Builder
-  OptionButton(option: InterpretationOption, index: number) {
-    Button({ type: ButtonType.Normal }) {
-      Row() {
-        Column({ space: Theme.SPACING_XS }) {
-          Text(option.label)
-            .fontSize(14)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.selectedOption === index ? Theme.ACCENT : Theme.TEXT_PRIMARY)
-
-          Text(option.confidence)
-            .fontSize(11)
-            .fontColor(Theme.TEXT_MUTED)
-        }
-        .alignItems(HorizontalAlign.Start)
-        .layoutWeight(1)
-
-        if (this.selectedOption === index) {
-          Text('✓')
-            .fontSize(16)
-            .fontColor(Theme.ACCENT)
-        }
-      }
-      .width('100%')
-    }
-    .width('100%')
-    .height(56)
-    .backgroundColor(this.selectedOption === index ? Theme.ACCENT_GLOW : Theme.BG_ELEVATED)
-    .borderRadius(Theme.RADIUS_MD)
-    .border({
-      width: 1.5,
-      color: this.selectedOption === index ? Theme.ACCENT : Theme.BORDER
-    })
-    .onClick(() => {
-      this.handleOptionSelect(index);
-    })
-  }
-
-  @Builder
-  Step5OptionsPanel() {
-    Column({ space: Theme.SPACING_SM }) {
-      Text('Select the most likely meaning')
-        .fontSize(12)
-        .fontColor(Theme.ACCENT)
-        .fontWeight(FontWeight.Medium)
-        .width('100%')
-
-      ForEach(this.interpretationOptions, (option: InterpretationOption, index: number) => {
-        this.OptionButton(option, index);
-      }, (option: InterpretationOption) => option.id)
-    }
-    .width('100%')
-    .padding(Theme.SPACING_LG)
-    .backgroundColor(Theme.BG_CARD)
-    .borderRadius(Theme.RADIUS_LG)
-    .border({ width: 1.5, color: Theme.ACCENT_DIM })
-    .shadow({
-      radius: 16,
-      color: Theme.ACCENT_GLOW,
-      offsetX: 0,
-      offsetY: 4
-    })
-  }
-
-  @Builder
-  ResultActions() {
-    Row({ space: Theme.SPACING_MD }) {
-      Button('Save interaction')
-        .layoutWeight(1)
-        .height(44)
-        .fontSize(14)
-        .fontWeight(FontWeight.Medium)
-        .fontColor(Theme.BG_PRIMARY)
-        .backgroundColor(Theme.ACCENT)
-        .borderRadius(Theme.RADIUS_MD)
-
-      Button('Edit note')
-        .layoutWeight(1)
-        .height(44)
-        .fontSize(14)
-        .fontWeight(FontWeight.Medium)
-        .fontColor(Theme.ACCENT)
-        .backgroundColor(Theme.BG_ELEVATED)
-        .borderRadius(Theme.RADIUS_MD)
-        .border({ width: 1, color: Theme.ACCENT_DIM })
-    }
-    .width('100%')
-  }
-
-  @Builder
-  ResultFooter() {
-    Column({ space: Theme.SPACING_MD }) {
-      Column({ space: Theme.SPACING_XS }) {
-        Text('Your selection')
-          .fontSize(11)
-          .fontColor(Theme.TEXT_MUTED)
-
-        Text(this.interpretationOptions[this.selectedOption].label)
-          .fontSize(15)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(Theme.ACCENT)
-      }
-      .width('100%')
-      .alignItems(HorizontalAlign.Start)
-
-      this.ResultActions()
-    }
-    .width('100%')
-  }
-
-  @Builder
-  MicButton() {
+  HoldMicButton() {
     Column({ space: Theme.SPACING_MD }) {
       Stack() {
         Circle({ width: 160, height: 160 })
           .fill(Theme.ACCENT_GLOW)
           .blur(24)
-          .opacity(this.micPulse ? 1 : 0.6)
+          .opacity(this.isHolding ? 1 : 0.55)
 
         Circle({ width: 120, height: 120 })
           .fill(Theme.BG_ELEVATED)
-          .stroke(this.micPulse ? Theme.ACCENT : Theme.BORDER)
-          .strokeWidth(2)
+          .stroke(this.isHolding ? Theme.ACCENT : Theme.BORDER)
+          .strokeWidth(this.isHolding ? 3 : 2)
           .shadow({
-            radius: this.micPulse ? 28 : 12,
+            radius: this.isHolding ? 32 : 12,
             color: Theme.ACCENT_GLOW,
             offsetX: 0,
             offsetY: 0
           })
-          .scale({ x: this.micPulse ? 1.06 : 1, y: this.micPulse ? 1.06 : 1 })
-          .animation({ duration: 600, curve: Curve.EaseInOut, iterations: -1, playMode: PlayMode.Alternate })
+          .scale({ x: this.isHolding ? 1.08 : 1, y: this.isHolding ? 1.08 : 1 })
+          .animation({ duration: 200, curve: Curve.EaseOut })
 
         Text('🎙')
           .fontSize(40)
       }
-      .onClick(() => {
-        if (this.agentState === 'idle') {
-          this.startReasoningPipeline();
+      .onTouch((event: TouchEvent) => {
+        if (event.type === TouchType.Down) {
+          this.onHoldStart();
+        } else if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
+          this.onHoldEnd();
         }
       })
 
-      Text('Tap to simulate capture')
+      Text(this.isHolding ? 'Release to send' : 'Hold to speak')
         .fontSize(13)
-        .fontColor(Theme.TEXT_MUTED)
+        .fontColor(this.isHolding ? Theme.ACCENT : Theme.TEXT_MUTED)
     }
     .alignItems(HorizontalAlign.Center)
   }
 
   @Builder
-  ReasoningCardStack() {
+  ContextSwiper() {
     Column({ space: Theme.SPACING_MD }) {
-      if (this.showResultCard) {
+      Text('Swipe until the correct context appears')
+        .fontSize(12)
+        .fontColor(Theme.ACCENT)
+        .fontWeight(FontWeight.Medium)
+        .width('100%')
+
+      Swiper() {
+        ForEach(this.contextOptions, (ctx: ContextOption) => {
+          Column({ space: Theme.SPACING_MD }) {
+            Text(ctx.title)
+              .fontSize(22)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(Theme.TEXT_PRIMARY)
+
+            Text(ctx.description)
+              .fontSize(14)
+              .fontColor(Theme.TEXT_SECONDARY)
+              .lineHeight(22)
+          }
+          .width('100%')
+          .height(180)
+          .padding(Theme.SPACING_LG)
+          .justifyContent(FlexAlign.Center)
+          .backgroundColor(Theme.BG_CARD)
+          .borderRadius(Theme.RADIUS_LG)
+          .border({ width: 1.5, color: Theme.ACCENT_DIM })
+        }, (ctx: ContextOption) => ctx.id)
+      }
+      .width('100%')
+      .height(200)
+      .indicator(true)
+      .loop(false)
+      .index(this.contextIndex)
+      .onChange((index: number) => {
+        this.contextIndex = index;
+      })
+
+      Button('This context is correct')
+        .width('100%')
+        .height(48)
+        .fontColor(Theme.BG_PRIMARY)
+        .backgroundColor(Theme.ACCENT)
+        .borderRadius(Theme.RADIUS_MD)
+        .onClick(() => {
+          this.confirmContext();
+        })
+    }
+    .width('100%')
+  }
+
+  @Builder
+  ToolsPanel() {
+    Column({ space: Theme.SPACING_SM }) {
+      ForEach(this.getCurrentContext().tools, (tool: string) => {
+        Row({ space: Theme.SPACING_SM }) {
+          Text('⚙')
+            .fontSize(14)
+            .fontColor(Theme.ACCENT)
+
+          Text(tool)
+            .fontSize(14)
+            .fontColor(Theme.TEXT_PRIMARY)
+        }
+        .width('100%')
+        .padding(Theme.SPACING_MD)
+        .backgroundColor(Theme.BG_ELEVATED)
+        .borderRadius(Theme.RADIUS_MD)
+      }, (tool: string) => tool)
+    }
+    .width('100%')
+  }
+
+  @Builder
+  ActionButton(action: ActionOption, index: number) {
+    Button({ type: ButtonType.Normal }) {
+      Row({ space: Theme.SPACING_MD }) {
+        Text(action.icon)
+          .fontSize(22)
+
+        Column({ space: Theme.SPACING_XS }) {
+          Text(action.label)
+            .fontSize(15)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(Theme.TEXT_PRIMARY)
+
+          Text(action.detail)
+            .fontSize(12)
+            .fontColor(Theme.TEXT_MUTED)
+            .maxLines(2)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+        }
+        .alignItems(HorizontalAlign.Start)
+        .layoutWeight(1)
+      }
+      .width('100%')
+    }
+    .width('100%')
+    .height(72)
+    .backgroundColor(Theme.BG_ELEVATED)
+    .borderRadius(Theme.RADIUS_MD)
+    .border({ width: 1, color: Theme.BORDER })
+    .onClick(() => {
+      this.selectAction(index);
+    })
+  }
+
+  @Builder
+  ActionsPanel() {
+    Column({ space: Theme.SPACING_SM }) {
+      Text('Actionable responses — not just text')
+        .fontSize(12)
+        .fontColor(Theme.ACCENT)
+        .fontWeight(FontWeight.Medium)
+        .width('100%')
+
+      ForEach(this.getCurrentContext().actions, (action: ActionOption, index: number) => {
+        this.ActionButton(action, index);
+      }, (action: ActionOption) => action.id)
+    }
+    .width('100%')
+  }
+
+  @Builder
+  ConfirmPanel() {
+    Column({ space: Theme.SPACING_MD }) {
+      Text('Confirm or edit your response')
+        .fontSize(14)
+        .fontColor(Theme.TEXT_SECONDARY)
+        .width('100%')
+
+      TextArea({ text: this.editableResponse })
+        .width('100%')
+        .height(100)
+        .fontSize(14)
+        .fontColor(Theme.TEXT_PRIMARY)
+        .backgroundColor(Theme.BG_ELEVATED)
+        .borderRadius(Theme.RADIUS_MD)
+        .onChange((value: string) => {
+          this.editableResponse = value;
+        })
+
+      Row({ space: Theme.SPACING_MD }) {
+        Button('Edit more')
+          .layoutWeight(1)
+          .height(44)
+          .fontColor(Theme.ACCENT)
+          .backgroundColor(Theme.BG_ELEVATED)
+          .borderRadius(Theme.RADIUS_MD)
+          .onClick(() => {
+            this.agentState = 'actions';
+          })
+
+        Button('Confirm & save')
+          .layoutWeight(1)
+          .height(44)
+          .fontColor(Theme.BG_PRIMARY)
+          .backgroundColor(Theme.ACCENT)
+          .borderRadius(Theme.RADIUS_MD)
+          .onClick(() => {
+            this.saveInteraction();
+          })
+      }
+      .width('100%')
+    }
+    .width('100%')
+  }
+
+  @Builder
+  FlowContent() {
+    Column({ space: Theme.SPACING_MD }) {
+      if (this.agentState === 'listening') {
+        this.HoldMicButton()
+        Text('Keep holding while someone speaks…')
+          .fontSize(13)
+          .fontColor(Theme.TEXT_MUTED)
+          .textAlign(TextAlign.Center)
+          .width('100%')
+      }
+
+      if (this.agentState === 'interpreting') {
+        ReasoningCard({
+          icon: '🔊',
+          title: 'Audio interpreted',
+          description: 'Mixed Hokkien + pointing gesture · Hawker seating interaction detected',
+          stepLabel: 'INTERPRET',
+          glowBorder: true
+        })
+      }
+
+      if (this.agentState === 'contexts') {
+        ReasoningCard({
+          icon: '◈',
+          title: 'Possible contexts found',
+          description: 'Swipe through options · tap when one matches what happened',
+          stepLabel: 'CONTEXTS',
+          glowBorder: true
+        })
+        this.ContextSwiper()
+      }
+
+      if (this.agentState === 'tools' || this.agentState === 'actions' ||
+        this.agentState === 'confirm' || this.agentState === 'saved') {
+        ReasoningCard({
+          icon: '✓',
+          title: this.getCurrentContext().title,
+          description: this.getCurrentContext().description,
+          stepLabel: 'SELECTED',
+          glowBorder: false
+        })
+      }
+
+      if (this.agentState === 'tools') {
+        ReasoningCard({
+          icon: '⚙',
+          title: 'Tools selected',
+          description: 'Agent picks tools based on your confirmed context',
+          stepLabel: 'TOOLS',
+          glowBorder: true,
+          footer: (): void => this.ToolsPanel()
+        })
+      }
+
+      if (this.agentState === 'actions') {
+        this.ActionsPanel()
+      }
+
+      if (this.agentState === 'confirm') {
+        this.ConfirmPanel()
+      }
+
+      if (this.agentState === 'saved') {
         ReasoningCard({
           icon: '✦',
-          title: 'Final interpretation',
-          description: this.interpretationOptions[this.selectedOption].summary,
-          stepLabel: 'OUTPUT',
-          glowBorder: true,
-          footer: this.ResultFooter
+          title: 'Saved to memory',
+          description: 'This interaction is stored and will inform future context reads.',
+          stepLabel: 'MEMORY',
+          glowBorder: true
         })
-      } else {
-        if (this.currentStep >= 1) {
-          ReasoningCard({
-            icon: '📍',
-            title: 'Context detection',
-            description: 'Hawker centre environment · Maxwell Food Centre · crowded lunch period',
-            stepLabel: 'STEP 1',
-            glowBorder: this.currentStep === 1
-          })
-        }
 
-        if (this.currentStep >= 2) {
-          ReasoningCard({
-            icon: '🔊',
-            title: 'Input parsing',
-            description: 'Audio captured · Mixed Hokkien phrase with pointing gesture toward empty seat',
-            stepLabel: 'STEP 2',
-            glowBorder: this.currentStep === 2
+        Button('New interaction')
+          .width('100%')
+          .height(48)
+          .fontColor(Theme.BG_PRIMARY)
+          .backgroundColor(Theme.ACCENT)
+          .borderRadius(Theme.RADIUS_MD)
+          .onClick(() => {
+            this.resetAgent();
           })
-        }
-
-        if (this.currentStep >= 3) {
-          ReasoningCard({
-            icon: '🧠',
-            title: 'Intent inference',
-            description: 'Social gesture + speech combo · Likely interpersonal seating communication',
-            stepLabel: 'STEP 3',
-            glowBorder: this.currentStep === 3
-          })
-        }
-
-        if (this.currentStep >= 4) {
-          ReasoningCard({
-            icon: '⚙',
-            title: 'Tool invocation',
-            description: 'Simulated lookup · local_customs_db · gesture_lexicon · hawker_context_rules',
-            stepLabel: 'STEP 4',
-            glowBorder: this.currentStep === 4
-          })
-        }
-
-        if (this.currentStep >= 5) {
-          ReasoningCard({
-            icon: '◈',
-            title: 'Candidate interpretations',
-            description: 'Three plausible readings found · human confirmation required',
-            stepLabel: 'STEP 5',
-            glowBorder: this.selectedOption < 0
-          })
-
-          this.Step5OptionsPanel()
-        }
       }
     }
     .width('100%')
@@ -347,17 +482,14 @@ export struct Home {
     Column() {
       Row() {
         Column({ space: Theme.SPACING_SM }) {
-          Text(this.agentState === 'result' ? 'Agent Complete' : 'Agent Ready')
+          Text(this.agentState === 'saved' ? 'Agent Complete' : 'Agent Ready')
             .fontSize(28)
             .fontWeight(FontWeight.Bold)
             .fontColor(Theme.TEXT_PRIMARY)
-            .letterSpacing(0.5)
 
           Row({ space: Theme.SPACING_SM }) {
             Circle({ width: 8, height: 8 })
-              .fill(this.isStatusActive() || this.agentState === 'result' ? Theme.ACCENT : Theme.TEXT_MUTED)
-              .opacity(this.isStatusActive() ? 1 : 0.8)
-              .animation({ duration: 800, curve: Curve.EaseInOut, iterations: -1, playMode: PlayMode.Alternate })
+              .fill(this.isStatusActive() || this.agentState === 'saved' ? Theme.ACCENT : Theme.TEXT_MUTED)
 
             Text(this.getStatusText())
               .fontSize(14)
@@ -380,22 +512,19 @@ export struct Home {
       }
       .width('100%')
       .padding({ top: Theme.SPACING_XL, left: Theme.SPACING_LG, right: Theme.SPACING_LG })
-      .alignItems(VerticalAlign.Center)
 
       if (this.agentState === 'idle') {
         Blank()
-
-        this.MicButton()
-
+        this.HoldMicButton()
         Blank()
 
         Column({ space: Theme.SPACING_SM }) {
-          Text('Ready for real-world context')
+          Text(`${this.originCountry || 'Home'} → ${this.visitingLocation || 'abroad'} · ${this.visitDuration || 'your stay'}`)
             .fontSize(13)
             .fontWeight(FontWeight.Medium)
             .fontColor(Theme.TEXT_SECONDARY)
 
-          Text('Hawker centres · Taxis · Clinics')
+          Text(`${this.localLanguage || 'Local language'} · Hold mic when someone speaks`)
             .fontSize(12)
             .fontColor(Theme.TEXT_MUTED)
         }
@@ -408,34 +537,11 @@ export struct Home {
         .alignItems(HorizontalAlign.Start)
       } else {
         Scroll() {
-          Column({ space: Theme.SPACING_MD }) {
-            if (this.agentState === 'listening') {
-              Column({ space: Theme.SPACING_MD }) {
-                this.MicButton()
-
-                Text('Processing audio input…')
-                  .fontSize(13)
-                  .fontColor(Theme.TEXT_MUTED)
-                  .width('100%')
-                  .textAlign(TextAlign.Center)
-              }
-              .width('100%')
-              .padding({ top: Theme.SPACING_XL })
-            } else {
-              this.ReasoningCardStack()
-            }
-          }
-          .width('100%')
-          .padding({
-            left: Theme.SPACING_LG,
-            right: Theme.SPACING_LG,
-            top: Theme.SPACING_MD,
-            bottom: Theme.SPACING_XL
-          })
+          this.FlowContent()
         }
         .layoutWeight(1)
+        .padding({ left: Theme.SPACING_LG, right: Theme.SPACING_LG, bottom: Theme.SPACING_XL })
         .scrollBar(BarState.Off)
-        .edgeEffect(EdgeEffect.Spring)
       }
     }
     .width('100%')

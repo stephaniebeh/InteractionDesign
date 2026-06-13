@@ -1,8 +1,12 @@
 {
   "src": [
-    "pages/Index",
-    "pages/Home",
-    "pages/History",
-    "pages/Settings"
+    "pages/HomePage",
+    "pages/CountryOriginPage",
+    "pages/DestinationPage",
+    "pages/PurposePage",
+    "pages/AssessmentPage",
+    "pages/SummaryPage",
+    "pages/TranslationReadyPage",
+    "pages/TranslationSessionPage"
   ]
 }
